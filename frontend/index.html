@@ -239,8 +239,24 @@
   .colunas-nota code { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; font-size: 0.78rem; }
 
   /* ---------- controles do ranking ---------- */
+  .regioes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+  @media (max-width: 560px) { .regioes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .regioes button {
+    display: grid; gap: 2px; align-content: start; text-align: left; min-width: 0;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--raio);
+    padding: 12px 14px; cursor: pointer; font: inherit; color: inherit; transition: background 0.15s, border-color 0.15s;
+  }
+  .regioes button:hover { background: var(--surface-2); }
+  .regioes button.ativa { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+  .regioes button:disabled { opacity: 0.5; cursor: default; }
+  .regioes button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .regioes .r-nome { font: 600 1.02rem/1.2 var(--font-display); }
+  .regioes .r-num { font-size: 0.84rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .regioes button.ativa .r-num { color: var(--ink); font-weight: 600; }
+  .regioes .r-desc { font-size: 0.74rem; color: var(--muted); }
+
   .premissas {
-    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 14px; align-items: end;
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; align-items: end;
     background: var(--surface); border: 1px solid var(--border); border-radius: var(--raio); padding: 14px 16px;
   }
   @media (max-width: 760px) { .premissas { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -572,17 +588,8 @@
 
   <!-- ================= RESULTADO DA PLANILHA ================= -->
   <section id="vista-planilha" hidden>
+    <div class="regioes" id="pl-regioes" role="group" aria-label="Região"></div>
     <div class="premissas">
-      <div class="campo">
-        <label for="p-escopo">Abrangência</label>
-        <select id="p-escopo">
-          <option value="zl">Zona Leste (SP)</option>
-          <option value="capital">Capital — São Paulo</option>
-          <option value="praias">Praias — Litoral SP</option>
-          <option value="estado">Estado de SP</option>
-          <option value="brasil" selected>Todos da planilha</option>
-        </select>
-      </div>
       <div class="campo">
         <label for="p-tipo">Tipo de imóvel</label>
         <select id="p-tipo">
@@ -959,7 +966,7 @@
     return DISTRITOS_ZL.find(d => texto.includes(" " + d + " ")) || "";
   }
 
-  /* cidades do litoral de São Paulo (abrangência "Praias — Litoral SP") */
+  /* cidades do litoral de São Paulo (região "Litoral") */
   const PRAIAS_SP = new Set(["santos", "praia grande", "guaruja", "sao vicente",
     "mongagua", "itanhaem", "peruibe", "bertioga", "ubatuba", "caraguatatuba",
     "sao sebastiao", "ilhabela", "ilha comprida", "iguape", "cananeia"]);
@@ -1099,7 +1106,8 @@
   };
   let ultimaListaPlanilha = null; // conjunto filtrado em exibição (p/ IA por lote)
   // financiamento: 0 = todos, 1 = só quem aceita, -1 = só quem NÃO aceita
-  const plFiltros = { financiamento: 0, garagem: false, favoritos: false, classe: null }; // combináveis entre si
+  const plFiltros = { financiamento: 0, garagem: false, favoritos: false, classe: null };
+  let plEscopo = "geral"; // região: zl | interior | geral | litoral // combináveis entre si
   let plLoteSelecionado = null; // lote clicado no top 10
 
   /* ============ favoritos ============ */
@@ -1281,6 +1289,33 @@
         (d.cidade || "") + " " + (d.bairro || "") + " " + (d.endereco || "") + " " + (d.uf || "")
       ).includes(termoRegiao));
     }
+    /* regiões: Zona Leste · Interior · Geral · Litoral — botões com a contagem */
+    const ehCapital = d => normalizar(d.cidade) === "sao paulo";
+    const ehEstadoSP = d => normalizar(d.uf || "") === "sp" || (!d.uf && ehCapital(d));
+    const ehLitoral = d => PRAIAS_SP.has(normalizar(d.cidade)) && (normalizar(d.uf || "") === "sp" || !d.uf);
+    const NA_REGIAO = {
+      zl: d => d.zona_leste,
+      interior: d => ehEstadoSP(d) && !ehCapital(d) && !ehLitoral(d),
+      geral: () => true,
+      litoral: ehLitoral,
+    };
+    const REGIOES = [
+      ["zl", "Zona Leste", "Zona Leste da cidade de São Paulo"],
+      ["interior", "Interior", "Estado de SP fora da capital e do litoral"],
+      ["geral", "Geral", "Todos os lotes da planilha"],
+      ["litoral", "Litoral", "Santos, Praia Grande e demais praias"],
+    ];
+    const contRegiao = {};
+    REGIOES.forEach(([k]) => { contRegiao[k] = tudo.filter(NA_REGIAO[k]).length; });
+    $("pl-regioes").innerHTML = REGIOES.map(([k, nome, desc]) => {
+      const n = contRegiao[k], ativa = plEscopo === k;
+      return `<button type="button" data-r="${k}" class="${ativa ? "ativa" : ""}" aria-pressed="${ativa}"
+        ${n || ativa ? "" : "disabled"} title="${desc}">
+        <span class="r-nome">${nome}</span>
+        <span class="r-num">${n.toLocaleString("pt-BR")} ${n === 1 ? "lote" : "lotes"}</span>
+        <span class="r-desc">${desc}</span></button>`;
+    }).join("");
+
     if (!tudo.length) {
       $("pl-tiles").innerHTML = `<div class="tile"><div class="rotulo">Sem resultados</div>
         <div class="valor">0</div><div class="apoio">nenhum lote do tipo selecionado nesta planilha</div></div>`;
@@ -1295,7 +1330,7 @@
     const zlTop = [...dadosZL].sort((a, b) => b.desagio_efetivo - a.desagio_efetivo).slice(0, 10);
     $("zl-nota").textContent = dadosZL.length
       ? dadosZL.length + (dadosZL.length === 1 ? " lote" : " lotes") +
-        " da Zona Leste de São Paulo nesta planilha — maiores deságios efetivos (economia real sobre o mercado) abaixo. Clique numa barra para ver o lote na tabela, ou mude a Abrangência para \"Zona Leste\"."
+        " da Zona Leste de São Paulo nesta planilha — maiores deságios efetivos (economia real sobre o mercado) abaixo. Clique numa barra para ver o lote na tabela, ou no botão \"Zona Leste\" no topo para filtrar tudo."
       : "Nenhum lote da Zona Leste de São Paulo foi identificado nesta planilha.";
     const maxZL = Math.max(...zlTop.map(d => d.desagio_efetivo), 0.0001);
     $("zl-grafico").innerHTML = zlTop.map((d, ix) => {
@@ -1324,17 +1359,8 @@
       if (linha) selecionarLote(zlTop[+linha.dataset.ix].id);
     };
 
-    /* abrangência: Zona Leste -> Capital -> Praias (litoral SP) -> Estado -> todos */
-    const escopo = $("p-escopo").value;
-    const ehCapital = d => normalizar(d.cidade).includes("sao paulo");
-    const ehEstadoSP = d => normalizar(d.uf || "") === "sp" || (!d.uf && ehCapital(d));
-    const ehPraia = d => PRAIAS_SP.has(normalizar(d.cidade)) &&
-      (normalizar(d.uf || "") === "sp" || !d.uf);
-    let dados = tudo;
-    if (escopo === "zl") dados = dadosZL;
-    else if (escopo === "capital") dados = tudo.filter(ehCapital);
-    else if (escopo === "praias") dados = tudo.filter(ehPraia);
-    else if (escopo === "estado") dados = tudo.filter(ehEstadoSP);
+    const escopo = plEscopo;
+    let dados = tudo.filter(NA_REGIAO[escopo] || NA_REGIAO.geral);
     if (!dados.length) {
       $("pl-tiles").innerHTML = `<div class="tile"><div class="rotulo">Sem resultados</div>
         <div class="valor">0</div><div class="apoio">nenhum lote na abrangência/filtros selecionados</div></div>`;
@@ -1367,7 +1393,7 @@
     if (plFiltros.classe) dados = dados.filter(d => d.classe === plFiltros.classe);
     ultimaListaPlanilha = dados;
 
-    const ROTULO_ESCOPO = { zl: " · Zona Leste (SP)", capital: " · Capital SP", praias: " · Praias SP", estado: " · Estado de SP", brasil: "" };
+    const ROTULO_ESCOPO = { zl: " · Zona Leste", interior: " · Interior de SP", litoral: " · Litoral de SP", geral: "" };
     plColunas = montarColunas(dados);
     if (!plColunas.some(c => c.k === plOrdem.k)) plOrdem.k = "desagio_efetivo";
     $("pl-titulo").textContent = "Ranking — " + ROTULO_SLOT[slotAtivo] + (ROTULO_ESCOPO[escopo] || "") +
@@ -1632,7 +1658,14 @@
     plOrdens[slotAtivo] = { k: th.dataset.k, asc: atual.k === th.dataset.k ? !atual.asc : false };
     desenharPlanilha();
   });
-  ["p-meses", "p-pct-venda", "p-escopo", "p-tipo"].forEach(id => $(id).addEventListener("input", () => {
+  $("pl-regioes").addEventListener("click", ev => {
+    const b = ev.target.closest("[data-r]");
+    if (!b || b.disabled) return;
+    plEscopo = b.dataset.r;
+    plLoteSelecionado = null;
+    desenharPlanilha();
+  });
+  ["p-meses", "p-pct-venda", "p-tipo"].forEach(id => $(id).addEventListener("input", () => {
     plLoteSelecionado = null;
     if (slotAtivo && slots[slotAtivo]) desenharPlanilha();
   }));
